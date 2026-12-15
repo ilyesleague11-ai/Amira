@@ -8,6 +8,19 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header('Accept-Ranges', 'bytes')
         self.send_header('X-Content-Type-Options', 'nosniff')
+        request = urllib.parse.urlsplit(self.path)
+        path = urllib.parse.unquote(request.path)
+        if path in ('/', '/index.html') or path.endswith('.json'):
+            cache_control = 'public, max-age=0, must-revalidate'
+        elif path.endswith(('.css', '.js')) and 'v' in urllib.parse.parse_qs(request.query):
+            cache_control = 'public, max-age=31536000, immutable'
+        elif path.startswith(('/assets/', '/covers/')):
+            cache_control = 'public, max-age=2592000, stale-while-revalidate=86400'
+        elif path.startswith('/audio/mp3/'):
+            cache_control = 'public, max-age=604800, stale-while-revalidate=86400'
+        else:
+            cache_control = 'public, max-age=0, must-revalidate'
+        self.send_header('Cache-Control', cache_control)
         super().end_headers()
     def list_directory(self, path):
         self.send_error(404, 'Directory listings are disabled')

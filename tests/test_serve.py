@@ -41,6 +41,27 @@ class ServerTests(unittest.TestCase):
         with urllib.request.urlopen(self.base_url + "/") as response:
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(
+                response.headers.get("Cache-Control"),
+                "public, max-age=0, must-revalidate",
+            )
+
+    def test_static_assets_have_cache_policies_for_updates(self):
+        requests = (
+            ("/styles.css?v=21", "public, max-age=31536000, immutable"),
+            (
+                "/assets/weeknd-xo-cinematic-1200.webp",
+                "public, max-age=2592000, stale-while-revalidate=86400",
+            ),
+            (
+                "/audio/mp3/manifest.json",
+                "public, max-age=0, must-revalidate",
+            ),
+        )
+        for path, expected in requests:
+            with self.subTest(path=path):
+                with urllib.request.urlopen(self.base_url + path) as response:
+                    self.assertEqual(response.headers.get("Cache-Control"), expected)
 
     def test_hidden_paths_are_not_served(self):
         for path in ("/.git/config", "/%2egit/config", "/.github/"):
@@ -52,13 +73,17 @@ class ServerTests(unittest.TestCase):
 
     def test_range_requests_return_partial_content(self):
         request = urllib.request.Request(
-            self.base_url + "/audio/Professional%20-%20The%20Weeknd.mp3",
+            self.base_url + "/audio/mp3/Professional%20-%20The%20Weeknd.mp3",
             headers={"Range": "bytes=0-31"},
         )
         with urllib.request.urlopen(request) as response:
             self.assertEqual(response.status, 206)
             self.assertEqual(len(response.read()), 32)
             self.assertTrue(response.headers["Content-Range"].startswith("bytes 0-31/"))
+            self.assertEqual(
+                response.headers.get("Cache-Control"),
+                "public, max-age=604800, stale-while-revalidate=86400",
+            )
 
 
 if __name__ == "__main__":

@@ -30,6 +30,10 @@ Echoes of Silence, House of Balloons, and Thursday use locally optimized WebP ar
 
 The hero uses responsive 1200px and 1920px WebP images on mobile and desktop, with the original 4K WebP retained for high-density displays and social previews.
 
+## Caching
+
+The homepage is revalidated on every visit. Versioned CSS and JavaScript URLs are immutable for one year; bump their `?v=` values in `index.html` when changing them. Images and fonts cache for 30 days, and audio for 7 days. Vercel deployments use `vercel.json`; `serve.py` applies the same policy locally.
+
 ## Favorites
 
 Favorites are saved in browser `localStorage` and persist after refresh in the same browser.

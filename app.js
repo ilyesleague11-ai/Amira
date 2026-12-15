@@ -369,8 +369,54 @@ $('trackList').addEventListener('click',e=>{const heart=e.target.closest('[data-
 prog.addEventListener('input',e=>{seeking=true;const d=audio.duration;if(Number.isFinite(d))$('currentTime').textContent=fmt(Number(e.target.value)/100*d)});
 prog.addEventListener('change',e=>{const d=audio.duration;seeking=false;if(Number.isFinite(d)&&d>0)seekTo(Number(e.target.value)/100*d)});
 ['pointerup','touchend','mouseup','blur'].forEach(ev=>prog.addEventListener(ev,()=>setTimeout(()=>{seeking=false},50)));
-const modal=$('messageModal');let modalOpener=null;
-function openMessage(){modalOpener=document.activeElement;modal.classList.add('open');modal.setAttribute('aria-hidden','false');$('closeModal').focus()}
-function closeMessage(){modal.classList.remove('open');modal.setAttribute('aria-hidden','true');if(modalOpener?.isConnected)modalOpener.focus();modalOpener=null}
-['messageNav','topMessage','fullMessage'].forEach(id=>$(id).addEventListener('click',openMessage));$('closeModal').addEventListener('click',closeMessage);modal.addEventListener('click',e=>{if(e.target===modal)closeMessage()});modal.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const focusable=[...modal.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.offsetParent!==null);if(!focusable.length){e.preventDefault();return}const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))closeMessage()});
+const modal=$('messageModal'),closeModalButton=$('closeModal');
+let modalOpener=null;
+const modalBackground=[...document.body.children]
+  .filter(element=>element!==modal&&element.tagName!=='SCRIPT')
+  .map(element=>({element,inert:element.inert,ariaHidden:element.getAttribute('aria-hidden')}));
+function setModalBackgroundHidden(hidden){
+  modalBackground.forEach(state=>{
+    if(hidden){
+      state.element.inert=true;
+      state.element.setAttribute('aria-hidden','true');
+    }else{
+      state.element.inert=state.inert;
+      if(state.ariaHidden===null)state.element.removeAttribute('aria-hidden');
+      else state.element.setAttribute('aria-hidden',state.ariaHidden);
+    }
+  });
+}
+function openMessage(event){
+  if(modal.classList.contains('open'))return;
+  modalOpener=event.currentTarget;
+  modal.inert=false;
+  modal.setAttribute('aria-hidden','false');
+  modal.classList.add('open');
+  closeModalButton.removeAttribute('tabindex');
+  closeModalButton.focus();
+  setModalBackgroundHidden(true);
+}
+function closeMessage(){
+  if(!modal.classList.contains('open'))return;
+  setModalBackgroundHidden(false);
+  if(modalOpener?.isConnected)modalOpener.focus();
+  else $('messageNav').focus();
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden','true');
+  modal.inert=true;
+  closeModalButton.tabIndex=-1;
+  modalOpener=null;
+}
+['messageNav','topMessage','fullMessage'].forEach(id=>$(id).addEventListener('click',openMessage));
+closeModalButton.addEventListener('click',closeMessage);
+modal.addEventListener('click',e=>{if(e.target===modal)closeMessage()});
+modal.addEventListener('keydown',e=>{
+  if(e.key!=='Tab')return;
+  const focusable=[...modal.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.offsetParent!==null);
+  if(!focusable.length){e.preventDefault();return}
+  const first=focusable[0],last=focusable[focusable.length-1];
+  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))closeMessage()});
 migrateFavorites();indexTracksByAlbum();renderLibrary();updateTrackUI();Covers.load(tracks,showCover);discoverAudio();

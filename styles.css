@@ -255,3 +255,185 @@ body{font-family:'Manrope',sans-serif;background:radial-gradient(ellipse at 78% 
   font: inherit;
   cursor: pointer;
 }
+
+@media (max-width: 600px) {
+  body {
+    padding-bottom: calc(162px + env(safe-area-inset-bottom, 0px));
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .topbar {
+    gap: 10px;
+  }
+
+  .release {
+    display: -webkit-box;
+    max-width: calc(100% - 112px);
+    overflow: hidden;
+    line-height: 1.45;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .pill {
+    min-height: 44px;
+    flex: 0 0 auto;
+  }
+
+  .sidebar {
+    bottom: 0;
+    height: calc(62px + env(safe-area-inset-bottom, 0px));
+    padding: 5px 12px env(safe-area-inset-bottom, 0px);
+  }
+
+  .sidebar nav {
+    gap: 4px;
+  }
+
+  .nav-link {
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+    flex: 1 1 0;
+    touch-action: manipulation;
+  }
+
+  .nav-link b {
+    font-size: clamp(8px, 2.4vw, 10px);
+  }
+
+  .hero {
+    min-height: 460px;
+    min-height: max(460px, min(520px, 72svh));
+  }
+
+  .hero-actions {
+    gap: 8px;
+  }
+
+  .hero-actions .icon-button,
+  .card-actions .icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .playlist-card {
+    flex-wrap: wrap;
+  }
+
+  .playlist-info {
+    flex: 1 1 0;
+  }
+
+  .offline-panel {
+    flex: 1 0 100%;
+  }
+
+  .track-select {
+    min-height: 44px;
+  }
+
+  .song-heart {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .player-bar {
+    bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+    height: 100px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    grid-template-rows: 1fr auto;
+    gap: 4px 10px;
+    padding: 8px 12px;
+  }
+
+  .now-playing {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .now-playing img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .now-playing > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tiny-heart {
+    min-width: 32px;
+    min-height: 44px;
+    flex: 0 0 32px;
+    margin-left: 0;
+  }
+
+  .player-center {
+    display: contents;
+  }
+
+  .player-controls {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  .player-controls button,
+  .player-right button {
+    min-width: 40px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .player-controls .round-play {
+    width: 44px;
+    height: 44px;
+  }
+
+  .progress-row {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    gap: 8px;
+    margin-top: 0;
+  }
+
+  .progress-row span {
+    font-size: 9px;
+  }
+
+  .progress-row input {
+    height: 22px;
+  }
+
+  .toast {
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+
+  .modal-backdrop {
+    padding:
+      calc(20px + env(safe-area-inset-top, 0px))
+      calc(20px + env(safe-area-inset-right, 0px))
+      calc(20px + env(safe-area-inset-bottom, 0px))
+      calc(20px + env(safe-area-inset-left, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -24,11 +24,14 @@ const EXTRA_KEYS={'Scared to Live (SNL Live)':['Scared To Live - SNL Live - Live
 const STORAGE_KEY='midnight-radio-favorites-v1';
 const VOLUME_STORAGE_KEY='midnight-radio-volume';
 const AUDIO_DIRECTORY='audio/mp3/';
-let favorites, current=0, playing=false, buffering=false, playbackError=false, shuffle=false, repeat=false, timer=null, toastTimer;
-let seeking=false, blobUrl=null, trackToken=0;
+let favorites, current=0, playing=false, buffering=false, playbackError=false, shuffle=false, repeat=false, toastTimer;
+let seeking=false, pendingSeekRatio=null, queuedSeekTarget=null, seekFrame=0, progressFrame=0, lastSeekCommitRatio=null, lastSeekCommitTime=0, trackToken=0, lastProgressSecond=-1, lastTrackUIIndex=-1, trackRowsInitialized=false;
 const tracksByAlbum=new Map(), trackElementsByIndex=new Map(), favoriteElementsByIndex=new Map(), albumHeadingsByName=new Map();
 const $=id=>document.getElementById(id);
 const audio=$('localAudio');
+const progress=$('progress');
+const requestFrame=window.requestAnimationFrame?window.requestAnimationFrame.bind(window):callback=>window.setTimeout(()=>callback(performance.now()),16);
+const cancelFrame=window.cancelAnimationFrame?window.cancelAnimationFrame.bind(window):window.clearTimeout.bind(window);
 let storageWarningShown=false, activeTrackKey=null;
 function reportStorageFailure(action,error){
   console.warn(`Could not ${action}:`,error);
@@ -98,6 +101,7 @@ async function discoverAudio(){
     renderLibrary();
     Covers.load(tracks,showCover);
   }
+  trackRowsInitialized=false;
   updateTrackUI();
   if(!names.length)notify('No audio files found in the audio folder yet.');
   else if(window.audioReport.missing.length)notify(`${window.audioReport.matched} songs ready · ${window.audioReport.missing.length} not found in audio folder`);
@@ -160,17 +164,31 @@ function trackStatus(index){
   }
   return tracks[index].file||tracks[index].localUrl?'Ready':'Missing';
 }
+function updateTrackRow(el){
+  const i=Number(el.dataset.index),active=i===current;
+  el.classList.toggle('active',active);
+  const number=el.querySelector('.track-no');
+  if(number)number.textContent=active&&playing?'♫':String(i+1);
+  const play=el.querySelector('.track-play');
+  if(play)play.textContent=active&&playing?'Ⅱ':'▶';
+  const duration=el.querySelector('.duration');
+  if(duration)duration.textContent=trackStatus(i);
+}
+function updateTrackRows(index){
+  if(index<0)return;
+  const mainRow=trackElementsByIndex.get(index),favoriteRow=favoriteElementsByIndex.get(index);
+  if(mainRow)updateTrackRow(mainRow);
+  if(favoriteRow)updateTrackRow(favoriteRow);
+}
 function updateTrackUI(){
-  document.querySelectorAll('.track').forEach(el=>{
-    const i=Number(el.dataset.index);
-    el.classList.toggle('active',i===current);
-    const n=el.querySelector('.track-no');
-    if(n)n.textContent=i===current&&playing?'♫':String(i+1);
-    const p=el.querySelector('.track-play');
-    if(p)p.textContent=i===current&&playing?'Ⅱ':'▶';
-    const d=el.querySelector('.duration');
-    if(d)d.textContent=trackStatus(i);
-  });
+  if(!trackRowsInitialized){
+    document.querySelectorAll('.track[data-index]').forEach(updateTrackRow);
+    trackRowsInitialized=true;
+  }else{
+    updateTrackRows(lastTrackUIIndex);
+    if(current!==lastTrackUIIndex)updateTrackRows(current);
+  }
+  lastTrackUIIndex=current;
   const liked=favorites.has(keyFor(tracks[current]));
   ['likeBtn','cardLike','playerLike'].forEach(id=>{
     const b=$(id);
@@ -242,7 +260,15 @@ function toggleFavorite(index){
 function playIndex(index){
   current=(index+tracks.length)%tracks.length;
   const t=tracks[current],token=++trackToken,src=audioPath(t);
-  if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null}
+  if(seekFrame){cancelFrame(seekFrame);seekFrame=0}
+  queuedSeekTarget=null;
+  pendingSeekRatio=null;
+  seeking=false;
+  lastSeekCommitRatio=null;
+  progress.value='0';
+  lastProgressSecond=-1;
+  $('currentTime').textContent='0:00';
+  $('totalTime').textContent='0:00';
   audio.pause();
   playbackError=false;
   buffering=Boolean(src);
@@ -293,45 +319,77 @@ function togglePlay(){
 function next(){playIndex(shuffle?Math.floor(Math.random()*tracks.length):(current+1)%tracks.length)}
 
 // ---- Seeking -------------------------------------------------------------
-// Browsers can only jump inside a song when the server supports HTTP Range requests (serve.py does; plain
-// `python -m http.server` and some others don't, and then the song restarts from 0:00). If the target is not
-// seekable we load the current song fully into memory (one song at a time) and jump there instead.
-function canSeekTo(t){const r=audio.seekable;for(let i=0;i<r.length;i++)if(t>=r.start(i)&&t<=r.end(i)+0.25)return true;return false}
-async function loadWholeFileAndSeek(target){
-  const token=trackToken,wasPlaying=!audio.paused,src=audio.currentSrc;
-  try{
-    const response=await fetch(src);
-    if(!response.ok)throw new Error(`Audio request failed (${response.status})`);
-    const blob=await response.blob();
-    if(token!==trackToken)return;                       // user changed song meanwhile
-    const url=URL.createObjectURL(blob);if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=url;
-    audio.addEventListener('loadedmetadata',()=>{
-      if(token!==trackToken)return;
-      audio.currentTime=Math.min(target,Math.max(0,audio.duration-0.25));
-      if(wasPlaying)audio.play().catch(error=>handlePlaybackFailure(error,tracks[current],token));
-    },{once:true});
-    audio.src=url;audio.load();
-  }catch(error){
-    if(token!==trackToken)return;
-    console.error('Could not load the audio file for seeking:',error);
-    notify('Couldn’t jump inside this song.');
+function seekRatio(){return Math.max(0,Math.min(1,Number(progress.value)/100))}
+function previewSeek(){
+  seeking=true;
+  const duration=audio.duration;
+  if(Number.isFinite(duration)&&duration>0)$('currentTime').textContent=fmt(seekRatio()*duration);
+}
+function seekToRatio(ratio){
+  if(!Number.isFinite(ratio))return;
+  ratio=Math.max(0,Math.min(1,ratio));
+  const duration=audio.duration;
+  if(!Number.isFinite(duration)||duration<=0){pendingSeekRatio=ratio;return}
+  pendingSeekRatio=null;
+  queuedSeekTarget=Math.min(ratio*duration,Math.max(0,duration-0.05));
+  const token=trackToken;
+  if(seekFrame)cancelFrame(seekFrame);
+  seekFrame=requestFrame(()=>{
+    seekFrame=0;
+    const target=queuedSeekTarget;
+    queuedSeekTarget=null;
+    if(token!==trackToken||!Number.isFinite(target))return;
+    if(!audio.seeking&&Math.abs(audio.currentTime-target)<0.05)return;
+    try{audio.currentTime=target}
+    catch(error){
+      console.error('Could not seek within the current audio track:',error);
+      notify('Couldn’t jump inside this song.');
+    }
+  });
+}
+function commitSeek(){
+  if(!seeking)return;
+  const ratio=seekRatio(),now=performance.now();
+  seeking=false;
+  if(lastSeekCommitRatio!==null&&Math.abs(ratio-lastSeekCommitRatio)<0.0001&&now-lastSeekCommitTime<100)return;
+  lastSeekCommitRatio=ratio;
+  lastSeekCommitTime=now;
+  const duration=audio.duration;
+  if(Number.isFinite(duration)&&duration>0)$('currentTime').textContent=fmt(ratio*duration);
+  seekToRatio(ratio);
+}
+function renderProgress(){
+  const duration=audio.duration,now=Number.isFinite(audio.currentTime)?audio.currentTime:0;
+  if(!seeking&&Number.isFinite(duration)&&duration>0)progress.value=String(now/duration*100);
+  if(!seeking){
+    const second=Math.floor(now);
+    if(second!==lastProgressSecond){
+      $('currentTime').textContent=fmt(now);
+      lastProgressSecond=second;
+    }
   }
+  if(Number.isFinite(duration)&&duration>0)$('totalTime').textContent=fmt(duration);
 }
-function seekTo(target){
-  if(!Number.isFinite(target))return;
-  if(canSeekTo(target)){
-    audio.currentTime=target;
-    const token=trackToken;
-    setTimeout(()=>{ if(token===trackToken&&Math.abs(audio.currentTime-target)>3&&target>3)loadWholeFileAndSeek(target) },500); // snapped back? fall back
-  }else loadWholeFileAndSeek(target);
+function progressLoop(){
+  progressFrame=0;
+  renderProgress();
+  if(!audio.paused&&!document.hidden&&!buffering)progressFrame=requestFrame(progressLoop);
 }
-function startProgress(){clearInterval(timer);timer=setInterval(()=>{const now=audio.currentTime||0,duration=audio.duration||0;if(seeking)return;$('progress').value=duration?now/duration*100:0;$('currentTime').textContent=fmt(now);$('totalTime').textContent=fmt(duration)},300)}
-audio.addEventListener('loadstart',()=>{buffering=true;playbackError=false;updateTrackUI()});
-audio.addEventListener('play',()=>{playing=true;updateTrackUI()});
-audio.addEventListener('playing',()=>{playing=true;buffering=false;playbackError=false;updateTrackUI()});
-audio.addEventListener('waiting',()=>{buffering=true;updateTrackUI()});
-audio.addEventListener('canplay',()=>{buffering=false;updateTrackUI()});
-audio.addEventListener('pause',()=>{playing=false;buffering=false;updateTrackUI()});
+function startProgress(){
+  if(!progressFrame&&!audio.paused&&!document.hidden&&!buffering)progressFrame=requestFrame(progressLoop);
+}
+function stopProgress(){
+  if(progressFrame){cancelFrame(progressFrame);progressFrame=0}
+  renderProgress();
+}
+audio.addEventListener('loadstart',()=>{buffering=true;playbackError=false;stopProgress();updateTrackUI()});
+audio.addEventListener('play',()=>{playing=true;updateTrackUI();startProgress()});
+audio.addEventListener('playing',()=>{playing=true;buffering=false;playbackError=false;updateTrackUI();startProgress()});
+audio.addEventListener('waiting',()=>{buffering=true;stopProgress();updateTrackUI()});
+audio.addEventListener('canplay',()=>{buffering=false;updateTrackUI();startProgress()});
+audio.addEventListener('pause',()=>{playing=false;buffering=false;stopProgress();updateTrackUI()});
+audio.addEventListener('seeked',()=>{renderProgress();startProgress()});
+audio.addEventListener('timeupdate',()=>{if(!progressFrame)renderProgress()});
 audio.addEventListener('ended',()=>{
   playing=false;
   if(repeat){
@@ -349,26 +407,38 @@ audio.addEventListener('error',()=>{
   console.error(`Audio failed to load for “${tracks[current].title}”:`,audio.error);
   notify(`Couldn’t load “${tracks[current].title}”. Check the audio file or your connection.`);
 });
-audio.addEventListener('loadedmetadata',()=>{$('totalTime').textContent=fmt(audio.duration)});
+audio.addEventListener('loadedmetadata',()=>{
+  if(pendingSeekRatio!==null){
+    const ratio=pendingSeekRatio;
+    pendingSeekRatio=null;
+    seekToRatio(ratio);
+  }
+  renderProgress();
+});
 function syncPlaybackState(){
   playing=!audio.paused;
   if(audio.paused)buffering=false;
   updateTrackUI();
+  if(playing&&!buffering)startProgress();else stopProgress();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPlaybackState()});
 window.addEventListener('pageshow',syncPlaybackState);
-startProgress();
+renderProgress();
 audio.volume=loadVolume();
 $('volumeControl').value=audio.volume;
 $('volumeControl').addEventListener('input',e=>{audio.volume=Number(e.target.value);saveVolume(audio.volume)});
 ['heroPlay','cardPlay','playPause'].forEach(id=>$(id).addEventListener('click',togglePlay));$('nextBtn').addEventListener('click',next);$('prevBtn').addEventListener('click',()=>playIndex((current+tracks.length-1)%tracks.length));
 ['shuffleBtn','shuffleBottom'].forEach(id=>$(id).addEventListener('click',()=>{shuffle=!shuffle;['shuffleBtn','shuffleBottom'].forEach(buttonId=>$(buttonId).setAttribute('aria-pressed',String(shuffle)));notify(shuffle?'Shuffle is on':'Shuffle is off')}));$('repeatBtn').addEventListener('click',()=>{repeat=!repeat;$('repeatBtn').setAttribute('aria-pressed',String(repeat));notify(repeat?'Repeat is on':'Repeat is off')});
 $('trackList').addEventListener('click',e=>{const heart=e.target.closest('[data-fav]');if(heart){e.stopPropagation();toggleFavorite(Number(heart.dataset.fav));return}const row=e.target.closest('[data-index]');if(row)playIndex(Number(row.dataset.index))});$('favoritesList')?.addEventListener('click',e=>{const heart=e.target.closest('[data-fav]');if(heart){e.stopPropagation();toggleFavorite(Number(heart.dataset.fav));return}const row=e.target.closest('[data-index]');if(row)playIndex(Number(row.dataset.index))});
-['likeBtn','cardLike','playerLike'].forEach(id=>$(id).addEventListener('click',()=>toggleFavorite(current)));const prog=$('progress');prog.step='0.01';
-['pointerdown','touchstart','mousedown'].forEach(ev=>prog.addEventListener(ev,()=>{seeking=true},{passive:true}));
-prog.addEventListener('input',e=>{seeking=true;const d=audio.duration;if(Number.isFinite(d))$('currentTime').textContent=fmt(Number(e.target.value)/100*d)});
-prog.addEventListener('change',e=>{const d=audio.duration;seeking=false;if(Number.isFinite(d)&&d>0)seekTo(Number(e.target.value)/100*d)});
-['pointerup','touchend','mouseup','blur'].forEach(ev=>prog.addEventListener(ev,()=>setTimeout(()=>{seeking=false},50)));
+['likeBtn','cardLike','playerLike'].forEach(id=>$(id).addEventListener('click',()=>toggleFavorite(current)));
+progress.step='0.01';
+progress.addEventListener('pointerdown',()=>{seeking=true},{passive:true});
+progress.addEventListener('input',previewSeek);
+progress.addEventListener('change',commitSeek);
+progress.addEventListener('pointerup',commitSeek);
+progress.addEventListener('pointercancel',commitSeek);
+progress.addEventListener('keyup',()=>{if(seeking)commitSeek()});
+progress.addEventListener('blur',commitSeek);
 const modal=$('messageModal'),closeModalButton=$('closeModal');
 let modalOpener=null;
 const modalBackground=[...document.body.children]

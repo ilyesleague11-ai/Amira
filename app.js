@@ -22,13 +22,42 @@ let tracks = albums.flatMap(album => album.tracks.map(title => ({
 tracks.forEach(t=>{if(t.title.endsWith(' (2nd file)')){t.baseTitle=t.title.replace(' (2nd file)','');t.dup=true}});
 const EXTRA_KEYS={'Scared to Live (SNL Live)':['Scared To Live - SNL Live - Live']};
 const STORAGE_KEY='midnight-radio-favorites-v1';
+const VOLUME_STORAGE_KEY='midnight-radio-volume';
 const AUDIO_DIRECTORY='audio/mp3/';
-let favorites=loadFavorites(), current=0, playing=false, shuffle=false, repeat=false, timer=null, toastTimer;
+let favorites, current=0, playing=false, buffering=false, playbackError=false, shuffle=false, repeat=false, timer=null, toastTimer;
 let seeking=false, blobUrl=null, trackToken=0;
 const $=id=>document.getElementById(id);
 const audio=$('localAudio');
-function loadFavorites(){try{return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]'))}catch{return new Set()}}
-function saveFavorites(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify([...favorites]))}catch{notify('Could not save favorites in this browser.')}}
+let storageWarningShown=false, activeTrackKey=null;
+function reportStorageFailure(action,error){
+  console.warn(`Could not ${action}:`,error);
+  if(storageWarningShown)return;
+  storageWarningShown=true;
+  notify('Browser storage is unavailable; favorites and volume may not persist.');
+}
+favorites=loadFavorites();
+function loadFavorites(){
+  try{return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]'))}
+  catch(error){reportStorageFailure('load favorites',error);return new Set()}
+}
+function saveFavorites(){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify([...favorites]))}
+  catch(error){reportStorageFailure('save favorites',error)}
+}
+function loadVolume(){
+  try{
+    const stored=localStorage.getItem(VOLUME_STORAGE_KEY);
+    if(stored===null)return .85;
+    if(!stored.trim())throw new TypeError('Saved volume must not be empty');
+    const volume=Number(stored);
+    if(Number.isFinite(volume))return Math.min(1,Math.max(0,volume));
+    throw new TypeError('Saved volume must be a finite number');
+  }catch(error){reportStorageFailure('load volume',error);return .85}
+}
+function saveVolume(volume){
+  try{localStorage.setItem(VOLUME_STORAGE_KEY,String(volume))}
+  catch(error){reportStorageFailure('save volume',error)}
+}
 function keyFor(t){return `${t.album}::${t.title}`}
 function migrateFavorites(){
   const keys=new Set(tracks.map(keyFor));
@@ -72,28 +101,127 @@ function fmt(value){if(!Number.isFinite(value))return '0:00';return `${Math.floo
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function songRow(t,i){
   const liked=favorites.has(keyFor(t)),title=escapeHtml(t.title),artist=escapeHtml(t.artist);
-  return `<div class="track${i===current?' active':''}" data-index="${i}" role="group" aria-label="${title} by ${artist}">
+  return `<div class="track${i===current?' active':''}" data-index="${i}" data-album="${escapeHtml(t.album)}" role="group" aria-label="${title} by ${artist}">
     <span class="track-no" aria-hidden="true">${i===current&&playing?'♫':i+1}</span>
-    <button class="track-select" type="button" aria-label="Play ${title} by ${artist}"><span class="track-title"><span class="thumb thumb-${['one','two','three','four','five'][i%5]}">${t.cover?`<img src="${t.cover}" alt="">`:'✦'}</span><span><b>${title}</b><small>${artist}</small></span></span></button>
+    <button class="track-select" type="button" aria-label="Play ${title} by ${artist}"><span class="track-title"><span class="thumb thumb-${['one','two','three','four','five'][i%5]}">${t.cover?`<img src="${t.cover}" alt="" loading="lazy" decoding="async">`:'✦'}</span><span><b>${title}</b><small>${artist}</small></span></span></button>
     <span class="artist">${escapeHtml(t.album)}</span>
-    <span class="duration">${i===current&&playing?'Playing':(t.file||t.localUrl?'Ready':'Missing')}</span>
+    <span class="duration">${trackStatus(i)}</span>
     <span class="track-actions"><span class="track-play" aria-hidden="true">${i===current&&playing?'Ⅱ':'▶'}</span><button class="song-heart${liked?' liked':''}" data-fav="${i}" type="button" aria-label="${liked?'Remove':'Add'} ${title} ${liked?'from':'to'} favorites" aria-pressed="${liked}">${liked?'♥':'♡'}</button></span>
   </div>`;
 }
-function renderLibrary(){const list=$('trackList');let html='',index=0;albums.forEach(album=>{html+=`<div class="album-heading" data-album="${escapeHtml(album.name)}"><img class="album-art" src="assets/album-placeholder.svg" alt="${escapeHtml(album.name)} cover"><div><span class="eyebrow">${album.type.toUpperCase()} · ${album.year}</span><h3>${escapeHtml(album.name)}</h3></div><span>${album.tracks.length} tracks</span></div>`;album.tracks.forEach(()=>{html+=songRow(tracks[index],index);index++})});list.innerHTML=html;renderFavorites()}
+function renderLibrary(){const list=$('trackList');let html='',index=0;albums.forEach(album=>{html+=`<div class="album-heading" data-album="${escapeHtml(album.name)}"><img class="album-art" src="assets/album-placeholder.svg" alt="${escapeHtml(album.name)} cover" loading="lazy" decoding="async"><div><span class="eyebrow">${album.type.toUpperCase()} · ${album.year}</span><h3>${escapeHtml(album.name)}</h3></div><span>${album.tracks.length} tracks</span></div>`;album.tracks.forEach(()=>{html+=songRow(tracks[index],index);index++})});list.innerHTML=html;renderFavorites()}
 function renderFavorites(){const host=$('favoritesList');if(!host)return;const items=tracks.map((t,i)=>({t,i})).filter(x=>favorites.has(keyFor(x.t)));$('favoriteCount').textContent=items.length;host.innerHTML=items.length?items.map(({t,i})=>songRow(t,i)).join(''):'<p class="empty-favorites">Your favorites will appear here. Tap the ♡ beside any song to keep it close.</p>'}
-function updateTrackUI(){document.querySelectorAll('.track').forEach(el=>{const i=Number(el.dataset.index);el.classList.toggle('active',i===current);const n=el.querySelector('.track-no');if(n)n.textContent=i===current&&playing?'♫':String(i+1);const p=el.querySelector('.track-play');if(p)p.textContent=i===current&&playing?'Ⅱ':'▶';const d=el.querySelector('.duration');if(d)d.textContent=i===current&&playing?'Playing':(tracks[i].file||tracks[i].localUrl?'Ready':'Missing')});const liked=favorites.has(keyFor(tracks[current]));['likeBtn','cardLike','playerLike'].forEach(id=>{const b=$(id);b.classList.toggle('liked',liked);b.textContent=liked?'♥':'♡'});$('nowTitle').textContent=tracks[current].title;$('nowArtist').textContent=tracks[current].artist;updateNowCover();$('playPause').textContent=playing?'Ⅱ':'▶';$('heroPlay').querySelector('span:last-child').textContent=playing?'Pause':'Play';$('cardPlay').querySelector('span:last-child').textContent=playing?'Pause':'Play'}
+function trackStatus(index){
+  if(index===current){
+    if(playbackError)return 'Unavailable';
+    if(buffering)return 'Loading';
+    if(playing)return 'Playing';
+  }
+  return tracks[index].file||tracks[index].localUrl?'Ready':'Missing';
+}
+function updateTrackUI(){
+  document.querySelectorAll('.track').forEach(el=>{
+    const i=Number(el.dataset.index);
+    el.classList.toggle('active',i===current);
+    const n=el.querySelector('.track-no');
+    if(n)n.textContent=i===current&&playing?'♫':String(i+1);
+    const p=el.querySelector('.track-play');
+    if(p)p.textContent=i===current&&playing?'Ⅱ':'▶';
+    const d=el.querySelector('.duration');
+    if(d)d.textContent=trackStatus(i);
+  });
+  const liked=favorites.has(keyFor(tracks[current]));
+  ['likeBtn','cardLike','playerLike'].forEach(id=>{
+    const b=$(id);
+    b.classList.toggle('liked',liked);
+    b.textContent=liked?'♥':'♡';
+    b.setAttribute('aria-pressed',String(liked));
+  });
+  $('nowTitle').textContent=tracks[current].title;
+  $('nowArtist').textContent=tracks[current].artist;
+  updateNowCover();
+  $('playPause').textContent=playing?'Ⅱ':'▶';
+  $('playPause').setAttribute('aria-label',playing?'Pause':'Play');
+  $('heroPlay').querySelector('span:last-child').textContent=playing?'Pause':'Play';
+  $('heroPlay').setAttribute('aria-label',playing?'Pause selected song':'Play selected song');
+  $('cardPlay').querySelector('span:last-child').textContent=playing?'Pause':'Play';
+  $('cardPlay').setAttribute('aria-label',playing?'Pause selected song':'Play selected song');
+}
 function updateNowCover(){const src=tracks[current].cover||'assets/album-placeholder.svg';const img=$('nowCover');if(img.getAttribute('src')!==src)img.src=src;const collection=$('collectionCover');if(collection&&collection.getAttribute('src')!==src)collection.src=src}
-function showCover(i){
-  const t=tracks[i]; if(!t?.cover)return;
-  const apply=(el)=>{if(el.dataset.coverApplied===t.cover)return;const img=new Image();img.alt='';img.src=t.cover;img.onload=()=>{el.replaceChildren(img);el.dataset.coverApplied=t.cover};};
-  document.querySelectorAll(`.track[data-index="${i}"] .thumb`).forEach(apply);
-  document.querySelectorAll('.album-heading').forEach(el=>{if(el.dataset.album===t.album){const img=el.querySelector('.album-art');if(img&&img.src!==t.cover)img.src=t.cover}});
-  if(i===current)updateNowCover();
+function showCover(albumName,src){
+  if(!src)return;
+  document.querySelectorAll('.track[data-album]').forEach(row=>{
+    if(row.dataset.album!==albumName)return;
+    const thumb=row.querySelector('.thumb');
+    if(!thumb||thumb.dataset.coverApplied===src)return;
+    const img=document.createElement('img');
+    img.alt='';
+    img.loading='lazy';
+    img.decoding='async';
+    img.addEventListener('error',()=>{if(thumb.contains(img)){thumb.textContent='✦';delete thumb.dataset.coverApplied}},{once:true});
+    thumb.dataset.coverApplied=src;
+    thumb.replaceChildren(img);
+    img.src=src;
+  });
+  document.querySelectorAll('.album-heading').forEach(el=>{
+    if(el.dataset.album!==albumName)return;
+    const img=el.querySelector('.album-art');
+    if(img&&img.src!==src)img.src=src;
+  });
+  if(tracks[current].album===albumName)updateNowCover();
 }
 function toggleFavorite(index){const t=tracks[index],key=keyFor(t);if(favorites.has(key)){favorites.delete(key);notify('Removed from your favorites')}else{favorites.add(key);notify('Added to your favorites ♡')}saveFavorites();renderLibrary();updateTrackUI()}
-function playIndex(index){current=(index+tracks.length)%tracks.length;const t=tracks[current];trackToken++;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null}audio.pause();const src=audioPath(t);if(!src){playing=false;updateTrackUI();notify(`“${t.title}” isn’t in the compatible audio folder.`);return}audio.src=src;audio.load();audio.play().then(()=>{playing=true;updateTrackUI()}).catch(error=>{console.error(`Audio playback failed for “${t.title}”:`,error);playing=false;updateTrackUI();notify(`Couldn’t play “${t.title}”. Check browser audio support or the MP3 copy.`)});updateTrackUI()}
-function togglePlay(){if(playing){audio.pause();return}if(!audio.src||audio.src.endsWith('/'))playIndex(current);else audio.play().catch(error=>{console.error(`Audio playback failed for “${tracks[current].title}”:`,error);notify(`Couldn’t play “${tracks[current].title}”. Check browser audio support.`)})}
+function playIndex(index){
+  current=(index+tracks.length)%tracks.length;
+  const t=tracks[current],token=++trackToken,src=audioPath(t);
+  if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null}
+  audio.pause();
+  playbackError=false;
+  buffering=Boolean(src);
+  if(!src){
+    activeTrackKey=null;
+    audio.removeAttribute('src');
+    audio.load();
+    playing=false;
+    buffering=false;
+    updateTrackUI();
+    notify(`“${t.title}” isn’t in the compatible audio folder.`);
+    return;
+  }
+  activeTrackKey=keyFor(t);
+  audio.src=src;
+  audio.load();
+  audio.play().then(()=>{
+    if(token!==trackToken)return;
+    playing=!audio.paused;
+    buffering=false;
+    updateTrackUI();
+  }).catch(error=>handlePlaybackFailure(error,t,token));
+  updateTrackUI();
+}
+function handlePlaybackFailure(error,t,token){
+  if(token!==trackToken||error.name==='AbortError')return;
+  console.error(`Audio playback failed for “${t.title}”:`,error);
+  playing=false;
+  buffering=false;
+  playbackError=Boolean(audio.error);
+  updateTrackUI();
+  if(error.name==='NotAllowedError')notify('Tap Play to start audio in this browser.');
+  else if(!audio.error)notify(`Couldn’t play “${t.title}”. Check browser audio support or the MP3 copy.`);
+}
+function togglePlay(){
+  if(!audio.paused){audio.pause();return}
+  const t=tracks[current];
+  if(activeTrackKey!==keyFor(t)){playIndex(current);return}
+  const token=trackToken;
+  audio.play().then(()=>{
+    if(token!==trackToken)return;
+    playing=!audio.paused;
+    buffering=false;
+    playbackError=false;
+    updateTrackUI();
+  }).catch(error=>handlePlaybackFailure(error,t,token));
+}
 function next(){playIndex(shuffle?Math.floor(Math.random()*tracks.length):(current+1)%tracks.length)}
 
 // ---- Seeking -------------------------------------------------------------
@@ -104,12 +232,22 @@ function canSeekTo(t){const r=audio.seekable;for(let i=0;i<r.length;i++)if(t>=r.
 async function loadWholeFileAndSeek(target){
   const token=trackToken,wasPlaying=!audio.paused,src=audio.currentSrc;
   try{
-    const blob=await (await fetch(src)).blob();
+    const response=await fetch(src);
+    if(!response.ok)throw new Error(`Audio request failed (${response.status})`);
+    const blob=await response.blob();
     if(token!==trackToken)return;                       // user changed song meanwhile
     const url=URL.createObjectURL(blob);if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=url;
-    audio.addEventListener('loadedmetadata',()=>{audio.currentTime=Math.min(target,Math.max(0,audio.duration-0.25));if(wasPlaying)audio.play().catch(()=>{})},{once:true});
+    audio.addEventListener('loadedmetadata',()=>{
+      if(token!==trackToken)return;
+      audio.currentTime=Math.min(target,Math.max(0,audio.duration-0.25));
+      if(wasPlaying)audio.play().catch(error=>handlePlaybackFailure(error,tracks[current],token));
+    },{once:true});
     audio.src=url;audio.load();
-  }catch{notify('Couldn’t jump inside this song.')}
+  }catch(error){
+    if(token!==trackToken)return;
+    console.error('Could not load the audio file for seeking:',error);
+    notify('Couldn’t jump inside this song.');
+  }
 }
 function seekTo(target){
   if(!Number.isFinite(target))return;
@@ -120,11 +258,43 @@ function seekTo(target){
   }else loadWholeFileAndSeek(target);
 }
 function startProgress(){clearInterval(timer);timer=setInterval(()=>{const now=audio.currentTime||0,duration=audio.duration||0;if(seeking)return;$('progress').value=duration?now/duration*100:0;$('currentTime').textContent=fmt(now);$('totalTime').textContent=fmt(duration)},300)}
-audio.addEventListener('play',()=>{playing=true;updateTrackUI()});audio.addEventListener('pause',()=>{playing=false;updateTrackUI()});audio.addEventListener('ended',()=>{if(repeat){audio.currentTime=0;audio.play()}else next()});audio.addEventListener('error',()=>{playing=false;updateTrackUI()});audio.addEventListener('loadedmetadata',()=>{$('totalTime').textContent=fmt(audio.duration)});startProgress();
-const savedVolume=Number(localStorage.getItem('midnight-radio-volume')??0.85);audio.volume=Math.min(1,Math.max(0,savedVolume));$('volumeControl').value=audio.volume;
-$('volumeControl').addEventListener('input',e=>{audio.volume=Number(e.target.value);try{localStorage.setItem('midnight-radio-volume',String(audio.volume))}catch{}});
+audio.addEventListener('loadstart',()=>{buffering=true;playbackError=false;updateTrackUI()});
+audio.addEventListener('play',()=>{playing=true;updateTrackUI()});
+audio.addEventListener('playing',()=>{playing=true;buffering=false;playbackError=false;updateTrackUI()});
+audio.addEventListener('waiting',()=>{buffering=true;updateTrackUI()});
+audio.addEventListener('canplay',()=>{buffering=false;updateTrackUI()});
+audio.addEventListener('pause',()=>{playing=false;buffering=false;updateTrackUI()});
+audio.addEventListener('ended',()=>{
+  playing=false;
+  if(repeat){
+    audio.currentTime=0;
+    const t=tracks[current],token=trackToken;
+    audio.play().catch(error=>handlePlaybackFailure(error,t,token));
+  }else next();
+});
+audio.addEventListener('error',()=>{
+  if(audio.error&&audio.error.code===1)return;
+  playing=false;
+  buffering=false;
+  playbackError=true;
+  updateTrackUI();
+  console.error(`Audio failed to load for “${tracks[current].title}”:`,audio.error);
+  notify(`Couldn’t load “${tracks[current].title}”. Check the audio file or your connection.`);
+});
+audio.addEventListener('loadedmetadata',()=>{$('totalTime').textContent=fmt(audio.duration)});
+function syncPlaybackState(){
+  playing=!audio.paused;
+  if(audio.paused)buffering=false;
+  updateTrackUI();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPlaybackState()});
+window.addEventListener('pageshow',syncPlaybackState);
+startProgress();
+audio.volume=loadVolume();
+$('volumeControl').value=audio.volume;
+$('volumeControl').addEventListener('input',e=>{audio.volume=Number(e.target.value);saveVolume(audio.volume)});
 ['heroPlay','cardPlay','playPause'].forEach(id=>$(id).addEventListener('click',togglePlay));$('nextBtn').addEventListener('click',next);$('prevBtn').addEventListener('click',()=>playIndex((current+tracks.length-1)%tracks.length));
-['shuffleBtn','shuffleBottom'].forEach(id=>$(id).addEventListener('click',()=>{shuffle=!shuffle;notify(shuffle?'Shuffle is on':'Shuffle is off')}));$('repeatBtn').addEventListener('click',()=>{repeat=!repeat;notify(repeat?'Repeat is on':'Repeat is off')});
+['shuffleBtn','shuffleBottom'].forEach(id=>$(id).addEventListener('click',()=>{shuffle=!shuffle;['shuffleBtn','shuffleBottom'].forEach(buttonId=>$(buttonId).setAttribute('aria-pressed',String(shuffle)));notify(shuffle?'Shuffle is on':'Shuffle is off')}));$('repeatBtn').addEventListener('click',()=>{repeat=!repeat;$('repeatBtn').setAttribute('aria-pressed',String(repeat));notify(repeat?'Repeat is on':'Repeat is off')});
 $('trackList').addEventListener('click',e=>{const heart=e.target.closest('[data-fav]');if(heart){e.stopPropagation();toggleFavorite(Number(heart.dataset.fav));return}const row=e.target.closest('[data-index]');if(row)playIndex(Number(row.dataset.index))});$('favoritesList')?.addEventListener('click',e=>{const heart=e.target.closest('[data-fav]');if(heart){e.stopPropagation();toggleFavorite(Number(heart.dataset.fav));return}const row=e.target.closest('[data-index]');if(row)playIndex(Number(row.dataset.index))});
 ['likeBtn','cardLike','playerLike'].forEach(id=>$(id).addEventListener('click',()=>toggleFavorite(current)));const prog=$('progress');prog.step='0.01';
 ['pointerdown','touchstart','mousedown'].forEach(ev=>prog.addEventListener(ev,()=>{seeking=true},{passive:true}));

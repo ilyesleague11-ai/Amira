@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Allura&display=swap" rel="stylesheet">
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=18" />
   <link rel="preload" as="image" href="assets/weeknd-xo-cinematic-4k.webp" fetchpriority="high">
 </head>
 <body>
@@ -48,7 +48,7 @@
         <p class="intro">Another year, another chapter...<br>May this new chapter bring you more joy,<br class="desktop-only"> great music, and all the good things you deserve.</p>
         <div class="hero-actions">
           <button class="play-main" id="heroPlay" aria-label="Play selected song"><span class="play-triangle">▶</span><span>Play</span></button>
-          <button class="icon-button" id="shuffleBtn" title="Shuffle" aria-label="Shuffle">⤨</button>
+          <button class="icon-button" id="shuffleBtn" title="Shuffle" aria-label="Shuffle" aria-pressed="false">⤨</button>
           <button class="icon-button" id="likeBtn" title="Like playlist" aria-label="Favorite current song">♡</button>
           <span class="offline-badge">♪ OFFLINE AUDIO PLAYBACK</span>
         </div>
@@ -57,7 +57,7 @@
 
     <section class="playlist-section" id="playlist">
       <div class="playlist-card">
-        <div class="cover-wrap"><img id="collectionCover" src="assets/album-placeholder.svg" alt="Selected album artwork"><img class="cover-stamp" src="assets/xo-logo.svg" alt="" /></div>
+        <div class="cover-wrap"><img id="collectionCover" src="assets/album-placeholder.svg" alt="Selected album artwork" loading="lazy" decoding="async"><img class="cover-stamp" src="assets/xo-logo.svg" alt="" /></div>
         <div class="playlist-info">
           <p class="eyebrow">THE COMPLETE ALBUM COLLECTION <span class="red">♡</span></p>
           <h2>Midnight Radio</h2>
@@ -84,7 +84,7 @@
 
   <footer class="player-bar">
     <div class="now-playing"><img id="nowCover" src="assets/album-placeholder.svg" alt="Current album artwork"><div><b id="nowTitle">Blinding Lights</b><small id="nowArtist">The Weeknd</small></div><button id="playerLike" class="tiny-heart" aria-label="Like">♡</button></div>
-    <div class="player-center"><div class="player-controls"><button id="shuffleBottom" aria-label="Shuffle">⤨</button><button id="prevBtn" aria-label="Previous">|◀</button><button id="playPause" class="round-play" aria-label="Play">▶</button><button id="nextBtn" aria-label="Next">▶|</button><button id="repeatBtn" aria-label="Repeat">↻</button></div><div class="progress-row"><span id="currentTime">0:00</span><input type="range" id="progress" min="0" max="100" value="0" aria-label="Track progress"><span id="totalTime">0:00</span></div></div>
+    <div class="player-center"><div class="player-controls"><button id="shuffleBottom" aria-label="Shuffle" aria-pressed="false">⤨</button><button id="prevBtn" aria-label="Previous">|◀</button><button id="playPause" class="round-play" aria-label="Play">▶</button><button id="nextBtn" aria-label="Next">▶|</button><button id="repeatBtn" aria-label="Repeat" aria-pressed="false">↻</button></div><div class="progress-row"><span id="currentTime">0:00</span><input type="range" id="progress" min="0" max="100" value="0" aria-label="Track progress"><span id="totalTime">0:00</span></div></div>
     <div class="player-right"><span>♫</span><input id="volumeControl" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume"><button id="fullMessage" aria-label="Open birthday message">▣</button></div>
   </footer>
 
@@ -99,7 +99,7 @@
   </div>
   <audio id="localAudio" preload="metadata"></audio>
   <script src="match.js?v=5"></script>
-  <script src="covers.js?v=12"></script>
-  <script src="app.js?v=6"></script>
+  <script src="covers.js?v=13"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

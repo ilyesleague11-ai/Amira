@@ -61,7 +61,8 @@
     const mine=++run;const names=[...new Set(tracks.map(t=>t.album))];
     await Promise.all(names.map(async name=>{
       const src=await albumCover(name);if(!src||mine!==run)return;
-      tracks.forEach((t,i)=>{if(t.album===name){t.cover=src;onCover(i)}});
+      tracks.forEach(t=>{if(t.album===name)t.cover=src});
+      onCover(name,src);
     }));
   }
   const api={load,albumCover};

@@ -22,24 +22,33 @@ let tracks = albums.flatMap(album => album.tracks.map(title => ({
 tracks.forEach(t=>{if(t.title.endsWith(' (2nd file)')){t.baseTitle=t.title.replace(' (2nd file)','');t.dup=true}});
 const EXTRA_KEYS={'Scared to Live (SNL Live)':['Scared To Live - SNL Live - Live']};
 const STORAGE_KEY='midnight-radio-favorites-v1';
-let audioFiles=new Map(), favorites=loadFavorites(), current=0, playing=false, shuffle=false, repeat=false, timer=null, toastTimer;
+const AUDIO_DIRECTORY='audio/mp3/';
+let favorites=loadFavorites(), current=0, playing=false, shuffle=false, repeat=false, timer=null, toastTimer;
 let seeking=false, blobUrl=null, trackToken=0;
 const $=id=>document.getElementById(id);
 const audio=$('localAudio');
 function loadFavorites(){try{return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]'))}catch{return new Set()}}
 function saveFavorites(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify([...favorites]))}catch{notify('Could not save favorites in this browser.')}}
 function keyFor(t){return `${t.album}::${t.title}`}
-function slug(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()}
 function migrateFavorites(){
   const keys=new Set(tracks.map(keyFor));
   [...favorites].forEach(k=>{if(keys.has(k))return;const t=tracks.find(x=>x.title===k.slice(k.indexOf('::')+2));if(t){favorites.delete(k);favorites.add(keyFor(t));saveFavorites()}});
 }
-function audioPath(t){return t.file?'audio/'+t.file.split('/').map(encodeURIComponent).join('/'):null}
+function audioPath(t){return t.file?AUDIO_DIRECTORY+t.file.split('/').map(encodeURIComponent).join('/'):null}
 async function discoverAudio(){
   let names=[];
-  try{const r=await fetch('audio/',{cache:'no-store'});const html=await r.text();
-    names=[...html.matchAll(/href="([^"#?]+)"/gi)].map(m=>{try{return decodeURIComponent(m[1])}catch{return m[1]}}).filter(n=>AudioMatch.AUDIO_RE.test(n))}catch{}
-  if(!names.length){try{const r=await fetch('audio/manifest.json',{cache:'no-store'});if(r.ok)names=await r.json()}catch{}}
+  try{
+    const r=await fetch(AUDIO_DIRECTORY+'manifest.json',{cache:'no-store'});
+    if(!r.ok)throw new Error(`Audio manifest request failed (${r.status})`);
+    const manifest=await r.json();
+    if(!Array.isArray(manifest)||manifest.some(n=>typeof n!=='string'||n.includes('/')||n.includes('\\')||!AudioMatch.AUDIO_RE.test(n)))throw new Error('Audio manifest contains invalid filenames');
+    names=manifest;
+  }catch(error){
+    console.error('Could not load MP3 compatibility files:',error);
+    notify('Could not load compatible audio. Run python prepare_mp3.py and refresh.');
+    return;
+  }
+  const catalogueTrackCount=tracks.length;
   const {matched,extras}=AudioMatch.matchFiles(tracks,names,EXTRA_KEYS);
   matched.forEach((p,i)=>{tracks[i].file=p.file;tracks[i].artist=p.artist});
   window.audioReport={found:names.length,matched:matched.size,missing:tracks.filter((t,i)=>!matched.has(i)).map(t=>t.album+' — '+t.title),extras:extras.map(e=>e.file)};
@@ -50,20 +59,30 @@ async function discoverAudio(){
     leftovers.forEach(e=>{const segs=e.file.replace(AudioMatch.AUDIO_RE,'').split(' - ');if(segs.length>1)segs.pop();tracks.push({title:segs.join(' - '),album:'Other files in the audio folder',year:'—',artist:e.artist,file:e.file})});
     albums.push({name:'Other files in the audio folder',year:'—',type:'Extra',tracks:leftovers.map(e=>tracks.find(t=>t.file===e.file).title)});
   }
-  window.audioReport.missing=tracks.filter(t=>!t.file).map(t=>t.album+' — '+t.title);window.audioReport.extras=leftovers.map(e=>e.file);
+  window.audioReport.missing=tracks.slice(0,catalogueTrackCount).filter(t=>!t.file).map(t=>t.album+' — '+t.title);
+  window.audioReport.matched=catalogueTrackCount-window.audioReport.missing.length;
+  window.audioReport.extras=leftovers.map(e=>e.file);
   if(names.length)console.info('[audio]',window.audioReport);
-  renderLibrary();updateTrackUI();Covers.load(tracks,audioPath,showCover);
+  renderLibrary();updateTrackUI();Covers.load(tracks,showCover);
   if(!names.length)notify('No audio files found in the audio folder yet.');
   else if(window.audioReport.missing.length)notify(`${window.audioReport.matched} songs ready · ${window.audioReport.missing.length} not found in audio folder`);
 }
 function notify(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3200)}
 function fmt(value){if(!Number.isFinite(value))return '0:00';return `${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,'0')}`}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function songRow(t,i){const liked=favorites.has(keyFor(t));return `<button class="track${i===current?' active':''}" data-index="${i}" type="button"><span class="track-no">${i===current&&playing?'♫':i+1}</span><span class="track-title"><span class="thumb thumb-${['one','two','three','four','five'][i%5]}">${t.cover?`<img src="${t.cover}" alt="">`:'✦'}</span><span><b>${escapeHtml(t.title)}</b><small>${escapeHtml(t.artist)}</small></span></span><span class="artist">${escapeHtml(t.album)}</span><span class="duration">${i===current&&playing?'Playing':(t.file||t.localUrl?'Ready':'Missing')}</span><span class="track-actions"><span class="track-play">${i===current&&playing?'Ⅱ':'▶'}</span><span class="song-heart${liked?' liked':''}" data-fav="${i}" role="button" aria-label="${liked?'Remove from':'Add to'} favorites">${liked?'♥':'♡'}</span></span></button>`}
+function songRow(t,i){
+  const liked=favorites.has(keyFor(t)),title=escapeHtml(t.title),artist=escapeHtml(t.artist);
+  return `<div class="track${i===current?' active':''}" data-index="${i}" role="group" aria-label="${title} by ${artist}">
+    <span class="track-no" aria-hidden="true">${i===current&&playing?'♫':i+1}</span>
+    <button class="track-select" type="button" aria-label="Play ${title} by ${artist}"><span class="track-title"><span class="thumb thumb-${['one','two','three','four','five'][i%5]}">${t.cover?`<img src="${t.cover}" alt="">`:'✦'}</span><span><b>${title}</b><small>${artist}</small></span></span></button>
+    <span class="artist">${escapeHtml(t.album)}</span>
+    <span class="duration">${i===current&&playing?'Playing':(t.file||t.localUrl?'Ready':'Missing')}</span>
+    <span class="track-actions"><span class="track-play" aria-hidden="true">${i===current&&playing?'Ⅱ':'▶'}</span><button class="song-heart${liked?' liked':''}" data-fav="${i}" type="button" aria-label="${liked?'Remove':'Add'} ${title} ${liked?'from':'to'} favorites" aria-pressed="${liked}">${liked?'♥':'♡'}</button></span>
+  </div>`;
+}
 function renderLibrary(){const list=$('trackList');let html='',index=0;albums.forEach(album=>{html+=`<div class="album-heading" data-album="${escapeHtml(album.name)}"><img class="album-art" src="assets/album-placeholder.svg" alt="${escapeHtml(album.name)} cover"><div><span class="eyebrow">${album.type.toUpperCase()} · ${album.year}</span><h3>${escapeHtml(album.name)}</h3></div><span>${album.tracks.length} tracks</span></div>`;album.tracks.forEach(()=>{html+=songRow(tracks[index],index);index++})});list.innerHTML=html;renderFavorites()}
 function renderFavorites(){const host=$('favoritesList');if(!host)return;const items=tracks.map((t,i)=>({t,i})).filter(x=>favorites.has(keyFor(x.t)));$('favoriteCount').textContent=items.length;host.innerHTML=items.length?items.map(({t,i})=>songRow(t,i)).join(''):'<p class="empty-favorites">Your favorites will appear here. Tap the ♡ beside any song to keep it close.</p>'}
 function updateTrackUI(){document.querySelectorAll('.track').forEach(el=>{const i=Number(el.dataset.index);el.classList.toggle('active',i===current);const n=el.querySelector('.track-no');if(n)n.textContent=i===current&&playing?'♫':String(i+1);const p=el.querySelector('.track-play');if(p)p.textContent=i===current&&playing?'Ⅱ':'▶';const d=el.querySelector('.duration');if(d)d.textContent=i===current&&playing?'Playing':(tracks[i].file||tracks[i].localUrl?'Ready':'Missing')});const liked=favorites.has(keyFor(tracks[current]));['likeBtn','cardLike','playerLike'].forEach(id=>{const b=$(id);b.classList.toggle('liked',liked);b.textContent=liked?'♥':'♡'});$('nowTitle').textContent=tracks[current].title;$('nowArtist').textContent=tracks[current].artist;updateNowCover();$('playPause').textContent=playing?'Ⅱ':'▶';$('heroPlay').querySelector('span:last-child').textContent=playing?'Pause':'Play';$('cardPlay').querySelector('span:last-child').textContent=playing?'Pause':'Play'}
-const DEFAULT_COVER='assets/weeknd-wallpaper.webp';
 function updateNowCover(){const src=tracks[current].cover||'assets/album-placeholder.svg';const img=$('nowCover');if(img.getAttribute('src')!==src)img.src=src;const collection=$('collectionCover');if(collection&&collection.getAttribute('src')!==src)collection.src=src}
 function showCover(i){
   const t=tracks[i]; if(!t?.cover)return;
@@ -73,8 +92,8 @@ function showCover(i){
   if(i===current)updateNowCover();
 }
 function toggleFavorite(index){const t=tracks[index],key=keyFor(t);if(favorites.has(key)){favorites.delete(key);notify('Removed from your favorites')}else{favorites.add(key);notify('Added to your favorites ♡')}saveFavorites();renderLibrary();updateTrackUI()}
-function playIndex(index){current=(index+tracks.length)%tracks.length;const t=tracks[current];trackToken++;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null}audio.pause();const src=audioPath(t);if(!src){playing=false;updateTrackUI();notify(`“${t.title}” isn’t in the audio folder.`);return}audio.src=src;audio.load();audio.play().then(()=>{playing=true;updateTrackUI()}).catch(()=>{playing=false;updateTrackUI();notify(`Couldn’t play “${t.title}”. Check the file in the audio folder.`)});updateTrackUI()}
-function togglePlay(){if(playing){audio.pause();return}if(!audio.src||audio.src.endsWith('/'))playIndex(current);else audio.play().catch(()=>notify(`Couldn’t play “${tracks[current].title}”.`))}
+function playIndex(index){current=(index+tracks.length)%tracks.length;const t=tracks[current];trackToken++;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null}audio.pause();const src=audioPath(t);if(!src){playing=false;updateTrackUI();notify(`“${t.title}” isn’t in the compatible audio folder.`);return}audio.src=src;audio.load();audio.play().then(()=>{playing=true;updateTrackUI()}).catch(error=>{console.error(`Audio playback failed for “${t.title}”:`,error);playing=false;updateTrackUI();notify(`Couldn’t play “${t.title}”. Check browser audio support or the MP3 copy.`)});updateTrackUI()}
+function togglePlay(){if(playing){audio.pause();return}if(!audio.src||audio.src.endsWith('/'))playIndex(current);else audio.play().catch(error=>{console.error(`Audio playback failed for “${tracks[current].title}”:`,error);notify(`Couldn’t play “${tracks[current].title}”. Check browser audio support.`)})}
 function next(){playIndex(shuffle?Math.floor(Math.random()*tracks.length):(current+1)%tracks.length)}
 
 // ---- Seeking -------------------------------------------------------------
@@ -112,6 +131,8 @@ $('trackList').addEventListener('click',e=>{const heart=e.target.closest('[data-
 prog.addEventListener('input',e=>{seeking=true;const d=audio.duration;if(Number.isFinite(d))$('currentTime').textContent=fmt(Number(e.target.value)/100*d)});
 prog.addEventListener('change',e=>{const d=audio.duration;seeking=false;if(Number.isFinite(d)&&d>0)seekTo(Number(e.target.value)/100*d)});
 ['pointerup','touchend','mouseup','blur'].forEach(ev=>prog.addEventListener(ev,()=>setTimeout(()=>{seeking=false},50)));
-const modal=$('messageModal');function openMessage(){modal.classList.add('open');modal.setAttribute('aria-hidden','false')}function closeMessage(){modal.classList.remove('open');modal.setAttribute('aria-hidden','true')}
-['messageNav','topMessage','fullMessage'].forEach(id=>$(id).addEventListener('click',openMessage));$('closeModal').addEventListener('click',closeMessage);modal.addEventListener('click',e=>{if(e.target===modal)closeMessage()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMessage()});
-migrateFavorites();renderLibrary();updateTrackUI();Covers.load(tracks,audioPath,showCover);discoverAudio();
+const modal=$('messageModal');let modalOpener=null;
+function openMessage(){modalOpener=document.activeElement;modal.classList.add('open');modal.setAttribute('aria-hidden','false');$('closeModal').focus()}
+function closeMessage(){modal.classList.remove('open');modal.setAttribute('aria-hidden','true');if(modalOpener?.isConnected)modalOpener.focus();modalOpener=null}
+['messageNav','topMessage','fullMessage'].forEach(id=>$(id).addEventListener('click',openMessage));$('closeModal').addEventListener('click',closeMessage);modal.addEventListener('click',e=>{if(e.target===modal)closeMessage()});modal.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const focusable=[...modal.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.offsetParent!==null);if(!focusable.length){e.preventDefault();return}const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))closeMessage()});
+migrateFavorites();renderLibrary();updateTrackUI();Covers.load(tracks,showCover);discoverAudio();

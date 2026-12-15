@@ -35,3 +35,12 @@ if __name__ == '__main__':
             print('saved', target.name)
         except Exception as e:
             print('failed:', album, e)
+    manifest = {
+        album: slug(album) + '.jpg'
+        for album in ALBUMS
+        if (out / (slug(album) + '.jpg')).is_file()
+    }
+    (out / 'manifest.json').write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8',
+    )

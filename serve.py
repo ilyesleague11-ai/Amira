@@ -1,13 +1,23 @@
 """Local server for the site. Unlike `python -m http.server`, it supports HTTP Range requests,
 which browsers need to seek (jump) inside long audio files.  Usage:  python serve.py  ->  http://localhost:8000"""
-import os, re, sys, mimetypes
+import os, re, sys, mimetypes, urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 mimetypes.add_type('audio/mp4', '.m4a'); mimetypes.add_type('audio/mpeg', '.mp3')
 
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
-        self.send_header('Accept-Ranges', 'bytes'); super().end_headers()
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        super().end_headers()
+    def list_directory(self, path):
+        self.send_error(404, 'Directory listings are disabled')
+        return None
     def send_head(self):
+        requested = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).replace('\\', '/')
+        if any(part.startswith('.') for part in requested.split('/') if part):
+            self._range = None
+            self.send_error(404)
+            return None
         rng = self.headers.get('Range'); path = self.translate_path(self.path)
         m = re.match(r'bytes=(\d*)-(\d*)$', rng or '')
         if not m or not os.path.isfile(path): self._range = None; return super().send_head()
@@ -36,4 +46,4 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
     print(f'Serving on http://localhost:{port}  (Ctrl+C to stop)')
-    ThreadingHTTPServer(('', port), Handler).serve_forever()
+    ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()

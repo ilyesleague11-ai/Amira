@@ -26,9 +26,9 @@ The static site uses `audio/mp3/manifest.json` and does not require directory li
 
 Songs are grouped by album, newest first. After Hours is split into the standard, Deluxe, and Remixes sections.
 
-Echoes of Silence, House of Balloons, and Thursday use local artwork in `assets/`. Other albums use local files listed in `covers/manifest.json` when available, then try the iTunes Search API and fall back to a placeholder. Run `python get_covers.py` to download album artwork into `covers/` and update its manifest; this requires internet access. Google Fonts are also loaded remotely; audio playback itself uses local files.
+Echoes of Silence, House of Balloons, and Thursday use locally optimized WebP artwork variants in `assets/`; their original artwork is retained. Other albums use local files listed in `covers/manifest.json` when available, then request iTunes artwork only as each album approaches the viewport. Artwork metadata is cached in browser storage for 30 days, requests are limited to two at a time, and failed/slow requests leave the placeholder in place. Small track thumbnails use 100px artwork and larger cards use up to 300px artwork. The exact Latin font files are self-hosted as WOFF2 in `assets/fonts/` with their SIL Open Font License. Audio playback uses local files and does not depend on either artwork or fonts.
 
-The hero uses `assets/weeknd-xo-cinematic-4k.webp`.
+The hero uses responsive 1200px and 1920px WebP images on mobile and desktop, with the original 4K WebP retained for high-density displays and social previews.
 
 ## Favorites
 

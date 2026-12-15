@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 505" role="img" aria-label="XO">
+  <defs>
+    <!-- rough, dry-brush edges -->
+    <filter id="brush" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n1"/>
+      <feDisplacementMap in="SourceGraphic" in2="n1" scale="9" xChannelSelector="R" yChannelSelector="G" result="d1"/>
+      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="9" result="n2"/>
+      <feDisplacementMap in="d1" in2="n2" scale="5" xChannelSelector="G" yChannelSelector="R"/>
+    </filter>
+  </defs>
+  <g fill="#ed1728" stroke="#ed1728" stroke-linecap="round" stroke-linejoin="round" filter="url(#brush)">
+    <!-- X: first stroke, top-left down to the right -->
+    <path d="M52 120 C 88 150, 150 228, 238 372" fill="none" stroke-width="30"/>
+    <!-- X: second stroke, top-right sweeping down to the bottom-left -->
+    <path d="M250 42 C 196 120, 148 214, 122 318 C 108 384, 98 440, 100 488" fill="none" stroke-width="34"/>
+    <!-- O: tilted brush ring -->
+    <ellipse cx="372" cy="262" rx="74" ry="152" transform="rotate(15 374 264)" fill="none" stroke-width="40"/>
+    <!-- heart -->
+    <path transform="translate(22 8) scale(.94)" d="M250 96 C 244 58, 292 40, 318 66 C 338 46, 378 56, 370 94 C 364 122, 336 134, 322 156 C 306 134, 256 132, 250 96 Z" stroke-width="6"/>
+  </g>
+</svg>

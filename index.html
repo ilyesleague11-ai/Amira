@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#090606" />
+  <meta name="description" content="A little birthday music experience for Amira." />
+  <title>Amira</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Allura&display=swap" rel="stylesheet">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="preload" as="image" href="assets/weeknd-xo-cinematic-4k.webp" fetchpriority="high">
+</head>
+<body>
+  <div class="ambient"></div>
+  <aside class="sidebar">
+    <a class="brand" href="#home" aria-label="Home"><img src="assets/xo-logo.svg" alt="XO" /></a>
+    <nav>
+      <a class="nav-link active" href="#home"><span>⌂</span><b>Home</b></a>
+      <a class="nav-link" href="#playlist"><span>♫</span><b>Albums</b></a>
+      <a class="nav-link" href="#favorites"><span>♥</span><b>Favorites</b></a>
+      <button class="nav-link" id="messageNav"><span>▧</span><b>Message</b></button>
+      <a class="nav-link" href="#about"><span>☆</span><b>About</b></a>
+    </nav>
+    <div class="side-bottom"><div class="equalizer mini-eq"><i></i><i></i><i></i><i></i><i></i></div><span>THE WEEKND MOOD</span></div>
+  </aside>
+
+  <main id="home" class="main">
+    <header class="topbar">
+      <span class="release"><i></i> HOPE EVERYTHING GOES SMOOTHLY WITH YOUR EXAMS. I BELIEVE IN YOU.</span>
+      <button class="pill" id="topMessage">Happy Birthday <span>♡</span></button>
+    </header>
+
+    <section class="hero">
+      <div class="hero-photo" role="img" aria-label="A cinematic XO-inspired portrait in deep crimson lighting"></div>
+      <div class="hero-copy">
+        <h1>Amira</h1>
+        <div class="subtitle">The Next Chapter <span>♡</span></div>
+        <div class="hairline"></div>
+        <p class="intro">Another year, another chapter...<br>May this new chapter bring you more joy,<br class="desktop-only"> great music, and all the good things you deserve.</p>
+        <div class="hero-actions">
+          <button class="play-main" id="heroPlay" aria-label="Play selected song"><span class="play-triangle">▶</span><span>Play</span></button>
+          <button class="icon-button" id="shuffleBtn" title="Shuffle" aria-label="Shuffle">⤨</button>
+          <button class="icon-button" id="likeBtn" title="Like playlist" aria-label="Favorite current song">♡</button>
+          <span class="offline-badge">♪ OFFLINE AUDIO PLAYBACK</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="playlist-section" id="playlist">
+      <div class="playlist-card">
+        <div class="cover-wrap"><img id="collectionCover" src="assets/album-placeholder.svg" alt="Selected album artwork"><img class="cover-stamp" src="assets/xo-logo.svg" alt="" /></div>
+        <div class="playlist-info">
+          <p class="eyebrow">THE COMPLETE ALBUM COLLECTION <span class="red">♡</span></p>
+          <h2>Midnight Radio</h2>
+          <p class="playlist-desc">Explore The Weeknd’s albums, mixtapes and every era.</p>
+          <div class="card-actions">
+            <button class="play-main compact" id="cardPlay"><span class="play-triangle">▶</span><span>Play</span></button>
+            <button class="icon-button" id="cardLike" aria-label="Favorite current song">♡</button>
+          </div>
+        </div>
+        <div class="offline-panel"><span class="offline-disc">♫</span><b>YOUR OFFLINE RADIO</b></div>
+      </div>
+
+      <div class="track-list" id="trackList">
+      </div>
+      <section class="favorites-section" id="favorites"><div class="favorites-heading"><div><p class="eyebrow">YOUR PERSONAL COLLECTION</p><h2>My Favorites <span class="red">♡</span></h2></div><span class="favorite-total"><b id="favoriteCount">0</b> saved songs</span></div><div class="track-list" id="favoritesList"><p class="empty-favorites">Your favorites will appear here. Tap the ♡ beside any song to keep it close.</p></div></section>
+    </section>
+
+    <section class="birthday-note" id="about">
+      <div class="rose rose-left">✿</div>
+      <h2>Happy Birthday, Amira <span>♡</span></h2>
+      <p>Keep shining. Always. <em>XO</em></p>
+    </section>
+  </main>
+
+  <footer class="player-bar">
+    <div class="now-playing"><img id="nowCover" src="assets/album-placeholder.svg" alt="Current album artwork"><div><b id="nowTitle">Blinding Lights</b><small id="nowArtist">The Weeknd</small></div><button id="playerLike" class="tiny-heart" aria-label="Like">♡</button></div>
+    <div class="player-center"><div class="player-controls"><button id="shuffleBottom" aria-label="Shuffle">⤨</button><button id="prevBtn" aria-label="Previous">|◀</button><button id="playPause" class="round-play" aria-label="Play">▶</button><button id="nextBtn" aria-label="Next">▶|</button><button id="repeatBtn" aria-label="Repeat">↻</button></div><div class="progress-row"><span id="currentTime">0:00</span><input type="range" id="progress" min="0" max="100" value="0" aria-label="Track progress"><span id="totalTime">0:00</span></div></div>
+    <div class="player-right"><span>♫</span><input id="volumeControl" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume"><button id="fullMessage" aria-label="Open birthday message">▣</button></div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="modal-backdrop" id="messageModal" aria-hidden="true">
+    <div class="message-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="modal-close" id="closeModal" aria-label="Close">×</button>
+      <h2 id="modalTitle">Happy Birthday, Amira ♡</h2>
+      <p>Eni met2aked eli enti bech tkoun haja kbira in the future. Just keep being the wonderful person you already are.</p>
+      <div class="modal-stars">✦　·　✧　·　✦</div>
+    </div>
+  </div>
+  <audio id="localAudio" preload="metadata"></audio>
+  <script src="match.js?v=5"></script>
+  <script src="covers.js?v=12"></script>
+  <script src="app.js?v=6"></script>
+</body>
+</html>
